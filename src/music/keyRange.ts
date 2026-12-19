@@ -12,3 +12,13 @@ export function keyRange(target: number[], mobile: boolean, shift: number) {
     high = whites[start + count - 1];
   return { low, high, count, label: labelFor(low) + "–" + labelFor(high) };
 }
+
+export function guideRange(target: number[], mobile: boolean) {
+  if (!mobile) return keyRange(target, false, 0);
+  const center =
+    (whites.indexOf(target[0] ?? 60) + whites.indexOf(target.at(-1) ?? 60)) / 2;
+  const start = Math.max(0, Math.min(9, Math.round(center - 4.5)));
+  const low = whites[start],
+    high = whites[start + 9];
+  return { low, high, count: 10, label: labelFor(low) + "–" + labelFor(high) };
+}

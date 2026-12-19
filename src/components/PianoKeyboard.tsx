@@ -1,19 +1,24 @@
+import { useRef } from "react";
 import { labelFor, keyRange } from "../music/keyRange";
 import { note, pcs } from "../music/chords";
 export const bindings = "awsedftgyhujkolp;";
 export function PianoKeyboard({
+  middleLabel,
   target,
   range,
   fingers,
   notes,
   play,
 }: {
+  middleLabel: boolean;
   target: number[];
   range: ReturnType<typeof keyRange>;
   fingers: number[];
   notes: number[];
   play: (n: number, on: boolean) => void;
 }) {
+  // Release with the same input behavior even if pressing a key changed tutorial steps.
+  const release = useRef(new Map<number, () => void>());
   let white = 0;
   return (
     <div className="keys">
@@ -44,9 +49,13 @@ export function PianoKeyboard({
             }}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
+              release.current.set(e.pointerId, () => play(n, false));
               play(n, true);
             }}
-            onLostPointerCapture={() => play(n, false)}
+            onLostPointerCapture={(e) => {
+              release.current.get(e.pointerId)?.();
+              release.current.delete(e.pointerId);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.repeat) play(n, true);
             }}
@@ -54,11 +63,13 @@ export function PianoKeyboard({
               if (e.key === "Enter") play(n, false);
             }}
           >
-            {target.includes(n) && (
+            {middleLabel && n === 60 && (
+              <span className="middleLabel">Middle C</span>
+            )}
+            {target.includes(n) && fingers.length > 0 && (
               <span className="finger">{fingers[target.indexOf(n)]}</span>
             )}
             {!black && <strong>{n % 12 === 0 ? label : note(n)}</strong>}
-            <small>{bindings[n - 60]?.toUpperCase()}</small>
           </button>
         );
       })}

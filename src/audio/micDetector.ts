@@ -29,7 +29,12 @@ export function spectrum(db: Float32Array, rate: number) {
   return chroma.map((x) => x / max);
 }
 export async function micDetector(
-  report: (notes: number[], level: number, chroma: number[]) => void,
+  report: (
+    notes: number[],
+    level: number,
+    chroma: number[],
+    active: boolean,
+  ) => void,
 ) {
   const ctx = new AudioContext();
   try {
@@ -52,6 +57,20 @@ export async function micDetector(
       since = 0,
       frame = 0;
     function tick(t: number) {
+      const active =
+        ctx.state === "running" &&
+        stream
+          .getAudioTracks()
+          .some(
+            (track) =>
+              track.readyState === "live" && track.enabled && !track.muted,
+          );
+      if (!active) {
+        previous = "";
+        report([], 0, [], false);
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       a.getFloatTimeDomainData(wave);
       a.getFloatFrequencyData(db);
       const rms = Math.sqrt(wave.reduce((s, v) => s + v * v, 0) / wave.length);
@@ -63,7 +82,7 @@ export async function micDetector(
         previous = notes.join();
         since = t;
       }
-      report(t - since >= 95 ? notes : [], Math.min(1, rms * 10), chroma);
+      report(t - since >= 95 ? notes : [], Math.min(1, rms * 10), chroma, true);
       frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);

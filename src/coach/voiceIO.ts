@@ -43,5 +43,8 @@ export function listen(
   recognition.onend = end;
   recognition.onerror = error;
   recognition.start();
-  return () => recognition.abort();
+  return () => {
+    recognition.onresult = recognition.onerror = recognition.onend = null;
+    recognition.abort();
+  };
 }
