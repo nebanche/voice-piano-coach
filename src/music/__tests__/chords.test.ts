@@ -67,3 +67,49 @@ it("extracts pitch classes from a synthetic Cmaj7 spectrum", () => {
     0, 4, 7, 11,
   ]);
 });
+
+import { chordDiff } from "../chords";
+import { keyRange } from "../keyRange";
+import { lessons } from "../lessons";
+describe("action chips", () => {
+  it("keeps A, lifts D and F, and adds C E G for Dm against Am7", () => {
+    expect(chordDiff([62, 65, 69], [60, 64, 67, 69])).toEqual({
+      keep: [9],
+      lift: [2, 5],
+      add: [0, 4, 7],
+    });
+  });
+  it("ignores octave duplicates and distinguishes missing from extra", () => {
+    expect(chordDiff([48, 60, 64], [57, 60, 64])).toEqual({
+      keep: [0, 4],
+      lift: [],
+      add: [9],
+    });
+    expect(chordDiff([57, 60, 64, 79], [57, 60, 64])).toEqual({
+      keep: [9, 0, 4],
+      lift: [7],
+      add: [],
+    });
+  });
+});
+describe("keyboard window", () => {
+  it("keeps every target visible on mobile", () => {
+    for (const lesson of lessons)
+      for (const target of lesson.steps) {
+        const { low, high, count } = keyRange(target, true, 0);
+        expect(count).toBe(9);
+        expect(target.every((n) => low <= n && n <= high)).toBe(true);
+      }
+  });
+  it("clamps octave shifts and leaves desktop unchanged", () => {
+    expect(keyRange([60], true, -1).label).toBe("C3–D4");
+    expect(keyRange([60], true, 0).label).toBe("C4–D5");
+    expect(keyRange([60], true, 1).high).toBe(79);
+    expect(keyRange([60], false, 1)).toEqual({
+      low: 48,
+      high: 79,
+      count: 19,
+      label: "C3–G5",
+    });
+  });
+});

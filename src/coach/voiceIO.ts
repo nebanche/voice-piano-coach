@@ -1,7 +1,9 @@
+let current: SpeechSynthesisUtterance | undefined;
 export function silence() {
+  current = undefined;
   window.speechSynthesis?.cancel();
 }
-export function speak(text: string) {
+export function speak(text: string, state: (value: boolean) => void) {
   if (!window.speechSynthesis) return;
   silence();
   const msg = new SpeechSynthesisUtterance(text);
@@ -14,6 +16,13 @@ export function speak(text: string) {
     english.find((v) => /Natural|Samantha|Google US|Premium/.test(v.name)) ??
     english[0] ??
     null;
+  current = msg;
+  msg.onstart = () => {
+    if (current === msg) state(true);
+  };
+  msg.onend = msg.onerror = () => {
+    if (current === msg) state(false);
+  };
   speechSynthesis.speak(msg);
 }
 export function listen(

@@ -71,4 +71,9 @@ export const lessons = [
       "Keep G. Lower C to B and E to D.",
     ],
   },
-];
+].map((lesson) => ({
+  ...lesson,
+  fingers: lesson.steps.map((step) =>
+    step.length === 3 ? [1, 3, 5] : [1, 2, 3, 5],
+  ),
+}));

@@ -81,3 +81,20 @@ export function demo(notes: number[]) {
   timers.push(window.setTimeout(stop, 2200));
   return stop;
 }
+
+export function lockChime(root: number) {
+  unlock();
+  for (const [i, ratio] of [1, 1.5, 2].entries()) {
+    const tone = ctx.createOscillator(),
+      gain = ctx.createGain(),
+      start = ctx.currentTime + i * 0.045;
+    tone.frequency.value = 440 * 2 ** ((root + 12 - 69) / 12) * ratio;
+    gain.gain
+      .setValueAtTime(0, start)
+      .linearRampToValueAtTime(0.12 / (i + 1), start + 0.012)
+      .exponentialRampToValueAtTime(0.0001, start + 0.42);
+    tone.connect(gain).connect(dry);
+    tone.start(start);
+    tone.stop(start + 0.43);
+  }
+}

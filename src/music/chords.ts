@@ -41,10 +41,8 @@ export function assess(
   pedalBlur = false,
   preferred = "",
 ) {
-  const have = pcs(ns),
-    want = pcs(target);
-  const missing = want.filter((n) => !have.includes(n)),
-    extra = have.filter((n) => !want.includes(n));
+  const have = pcs(ns);
+  const { lift: extra, add: missing } = chordDiff(ns, target);
   const name = identify(target, preferred)?.name;
   let message = "";
   if (pedalBlur)
@@ -82,4 +80,14 @@ export function assess(
         : "Lift " + list(extra) + " and add " + list(missing) + ".");
   }
   return { match: !missing.length && !extra.length && !pedalBlur, message };
+}
+
+export function chordDiff(ns: number[], target: number[]) {
+  const have = pcs(ns),
+    want = pcs(target);
+  return {
+    keep: want.filter((n) => have.includes(n)),
+    lift: have.filter((n) => !want.includes(n)),
+    add: want.filter((n) => !have.includes(n)),
+  };
 }

@@ -19,3 +19,5 @@ MIDI and microphone access require a compatible browser on localhost or HTTPS. T
 ## Verification and deployment
 
 `npm test` runs Vitest. `npm run build` type-checks the app and outputs the GitHub Pages site in `dist/`. Choose GitHub Actions as the Pages source in repository settings. Pushes to main run tests, build and deploy through `.github/workflows/deploy.yml`.
+
+On screens up to 640 px wide, the keyboard follows each voicing with nine white keys. Shift the window with the arrow buttons. Turn on Latch to tap notes individually, tap a note again to remove it, or finish the chord to clear the latched notes automatically. The numbered badges suggest right-hand fingers, with 1 for your thumb and 5 for your little finger. A matching chord fills the ring in 180 ms, followed by a 420 ms confirmation. History shows up to ten recent turns during the current session.

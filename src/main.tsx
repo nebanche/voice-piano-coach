@@ -2,7 +2,9 @@ import { useState, useEffect, useReducer } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Piano,
-  AudioLines,
+  History,
+  ChevronLeft,
+  ChevronRight,
   Volume2,
   VolumeX,
   Mic,
@@ -14,17 +16,17 @@ import {
   RotateCcw,
   Activity,
   Check,
-  Footprints,
   Music2,
   Repeat2,
   Headphones,
 } from "lucide-react";
 import { PianoKeyboard, bindings } from "./components/PianoKeyboard";
 import { lessons } from "./music/lessons";
-import { assess, identify, note, pcs } from "./music/chords";
+import { keyRange } from "./music/keyRange";
+import { chordDiff, assess, identify, note, pcs } from "./music/chords";
 import { CoachEngine } from "./coach/coachEngine";
 import { speak, silence, listen } from "./coach/voiceIO";
-import { sound, demo } from "./audio/pianoSynth";
+import { lockChime, sound, demo } from "./audio/pianoSynth";
 import { midiInput } from "./audio/midiInput";
 import { micDetector } from "./audio/micDetector";
 import "@fontsource-variable/manrope";
@@ -36,10 +38,12 @@ const chips = [
   ["play-it", "Play it for me"],
   ["repeat", "Repeat"],
   ["start-over", "Start over"],
+  ["which-fingers", "Which fingers?"],
   ["beautiful", "Walk me through making something beautiful"],
 ];
 function createStudio(render: () => void) {
-  let feedbackTimer = 0,
+  let lockTimer = 0,
+    feedbackTimer = 0,
     timer = 0,
     session = 0,
     stopInput = () => {},
@@ -48,6 +52,14 @@ function createStudio(render: () => void) {
   const held = new Set<number>();
   const s = {
     coach: new CoachEngine(),
+    locked: false,
+    speaking: false,
+    latch: false,
+    shift: 0,
+    history: [] as { player: string; coach: string }[],
+    log(player: string, coach: string) {
+      s.history = [{ player, coach }, ...s.history.slice(0, 9)];
+    },
     pedal: false,
     notes: [] as number[],
     mode: 0,
@@ -85,24 +97,63 @@ function createStudio(render: () => void) {
       );
     },
     say(text: string) {
-      if (s.voice) speak(text.replace(/\bA\b/g, "Ay"));
+      if (s.voice) {
+        s.speaking = false;
+        speak(text.replace(/\bA\b/g, "Ay"), (value) => {
+          s.speaking = value;
+          render();
+        });
+      }
     },
     evaluate() {
+      if (s.locked) {
+        render();
+        return;
+      }
       clearTimeout(timer);
       clearTimeout(feedbackTimer);
       const c = s.coach;
       const now = performance.now();
-      const advanced = c.update(s.notes, s.pedal, now);
-      if (advanced) {
+      if (c.update(s.notes, s.pedal, now, true)) {
+        s.locked = true;
         s.response = "";
-        s.say(s.instruction());
+        s.feedback = "";
+        lockChime(c.target[0]);
+        const played = s.symbol;
+        lockTimer = window.setTimeout(() => {
+          s.shift = 0;
+          if (s.latch) {
+            held.clear();
+            s.notes = [];
+            sound([]);
+          }
+          c.advance(s.pedal);
+          s.locked = false;
+          s.log("Played " + played, s.instruction());
+          s.say(s.instruction());
+          s.evaluate();
+          if (
+            !c.blur &&
+            assess(s.notes, c.lesson.steps[Math.max(0, c.index - 1)]).match
+          ) {
+            s.feedback = "";
+            clearTimeout(feedbackTimer);
+          }
+        }, 420);
+        render();
+        return;
       }
-      const result = assess(s.notes, c.target, c.blur, s.symbol);
-      s.feedback = c.done || (advanced && !c.blur) ? "" : result.message;
-      if (s.feedback && s.voice)
+      s.feedback = c.done
+        ? ""
+        : assess(s.notes, c.target, c.blur, s.symbol).message;
+      if (s.feedback)
         feedbackTimer = window.setTimeout(
           () => {
-            if (!s.playing && !s.recording) s.say(s.feedback);
+            if (!s.playing && !s.recording) {
+              s.log("Played " + s.notes.map(note).join(" · "), s.feedback);
+              s.say(s.feedback);
+              render();
+            }
           },
           c.blur ? 1200 : 1100,
         );
@@ -115,11 +166,12 @@ function createStudio(render: () => void) {
     },
     play(n: number, on: boolean, v = 0.78) {
       if (on) {
+        s.response = "";
         held.add(n);
         if (!s.notes.includes(n)) s.notes = [...s.notes, n];
       } else {
         if (!held.delete(n)) return;
-        if (!s.pedal) s.notes = s.notes.filter((x) => x !== n);
+        if (!s.pedal || s.latch) s.notes = s.notes.filter((x) => x !== n);
       }
       sound(s.notes, v);
       s.evaluate();
@@ -138,6 +190,9 @@ function createStudio(render: () => void) {
       s.toggle(false);
     },
     reset(lesson?: (typeof lessons)[number]) {
+      clearTimeout(lockTimer);
+      s.locked = false;
+      s.shift = 0;
       lesson ??= s.coach.lesson;
       stopDemo();
       s.playing = false;
@@ -148,6 +203,7 @@ function createStudio(render: () => void) {
     },
     hear() {
       silence();
+      s.speaking = false;
       stopDemo();
       s.playing = true;
       if (s.mode === 2) s.clear();
@@ -171,11 +227,7 @@ function createStudio(render: () => void) {
       else if (/play|hear|demo/i.test(text)) s.hear();
       else {
         if (s.coach.done) s.response = s.instruction();
-        else if (/finger|hand/i.test(text))
-          s.response =
-            "Use your right hand, from low to high. Try fingers " +
-            (s.coach.target.length === 3 ? "1, 3, 5." : "1, 2, 3, 5.") +
-            " Your thumb is 1.";
+        else if (/finger|hand/i.test(text)) s.response = s.coach.whichFingers();
         else if (/next|repeat|again|what|how/i.test(text))
           s.response =
             "Step " +
@@ -183,12 +235,17 @@ function createStudio(render: () => void) {
             ". " +
             s.instruction() +
             " Use fingers " +
-            (s.coach.target.length === 3 ? "1, 3, 5." : "1, 2, 3, 5.");
+            s.coach.fingers.join(", ") +
+            ".";
         else
           s.response =
             "Try “What’s next?”, “Play it for me” or “Which fingers?”";
         s.say(s.response);
       }
+      s.log(
+        text,
+        s.playing ? "Playing " + s.symbol : s.response || s.instruction(),
+      );
       render();
     },
     record() {
@@ -199,6 +256,7 @@ function createStudio(render: () => void) {
         return;
       }
       silence();
+      s.speaking = false;
       s.error = "";
       s.recording = true;
       if (s.mode === 2) s.clear();
@@ -222,6 +280,7 @@ function createStudio(render: () => void) {
       stopInput();
       stopInput = () => {};
       s.mode = mode;
+      s.latch = false;
       s.error = "";
       s.ports = [];
       s.chroma = [];
@@ -250,6 +309,7 @@ function createStudio(render: () => void) {
             if (s.playing || s.recording) return render();
             if (notes.join() !== s.notes.join()) {
               s.notes = notes;
+              if (notes.length) s.response = "";
               s.evaluate();
             } else render();
           });
@@ -274,6 +334,22 @@ function App() {
   const [s] = useState(() => createStudio(render));
   const [menu, setMenu] = useState(false),
     [query, setQuery] = useState("");
+  const [history, setHistory] = useState(false);
+  const [mobile, setMobile] = useState(
+    () => matchMedia("(max-width:640px)").matches,
+  );
+  useEffect(() => {
+    const q = matchMedia("(max-width:640px)");
+    const change = () => {
+      setMobile(q.matches);
+      if (s.latch) {
+        s.latch = false;
+        s.clear();
+      }
+    };
+    q.addEventListener("change", change);
+    return () => q.removeEventListener("change", change);
+  }, [s]);
   const { coach: c, notes, mode } = s,
     { lesson, index, target } = c;
   useEffect(() => {
@@ -313,6 +389,21 @@ function App() {
     };
   }, [mode]);
   const detected = identify(notes, s.symbol);
+  const range = keyRange(target, mobile, s.shift);
+  const diff = chordDiff(notes, target);
+  const activity = mode === 2 ? s.level : Math.min(1, notes.length * 0.24);
+  const status = s.locked
+    ? "Chord locked!"
+    : s.recording
+      ? "Listening for voice"
+      : s.speaking
+        ? "Speaking"
+        : s.playing
+          ? "Playing"
+          : c.done
+            ? "Complete"
+            : "Listening for notes";
+
   return (
     <>
       <header>
@@ -327,8 +418,10 @@ function App() {
             className="voice"
             onClick={() => {
               s.voice = !s.voice;
-              if (!s.voice) silence();
-              else s.say(s.instruction());
+              if (!s.voice) {
+                silence();
+                s.speaking = false;
+              } else s.say(s.instruction());
               render();
             }}
           >
@@ -423,19 +516,54 @@ function App() {
           </div>
         )}
         <div className="cards">
-          <section className="hero panel">
-            <div className="flex items-center gap-4">
+          <section
+            className={
+              "hero panel " +
+              (s.locked || c.done
+                ? "locked"
+                : c.since !== null
+                  ? "holding"
+                  : "")
+            }
+          >
+            <div className="sequence">
               <span className="eyebrow" data-testid="step-indicator">
                 Step {index + 1} of 4
               </span>
-              <div className="progress">
-                {lesson.steps.map((_, i) => (
-                  <i className={i <= index ? "lit" : ""} key={i} />
+              <div className="strip">
+                {lesson.symbols.map((symbol, i) => (
+                  <span
+                    key={i}
+                    className={
+                      i < index || c.done || (s.locked && i === index)
+                        ? "finished"
+                        : i === index
+                          ? "current"
+                          : ""
+                    }
+                  >
+                    {(i < index || c.done || (s.locked && i === index)) && (
+                      <Check size={13} />
+                    )}
+                    {symbol}
+                  </span>
                 ))}
               </div>
             </div>
-            <div>
-              <h1>{c.done ? "Complete" : s.symbol}</h1>
+            <div key={lesson.id + index} className="stage">
+              <div className="symbol">
+                <h1>{s.symbol}</h1>
+                <div className="holdRing">
+                  <svg viewBox="0 0 44 44">
+                    <circle cx="22" cy="22" r="19" />
+                    <circle cx="22" cy="22" r="19" pathLength="100" />
+                  </svg>
+                  {(s.locked || c.done) && <Check />}
+                </div>
+                {(s.locked || c.done) && (
+                  <strong>{c.done ? "Complete" : "Locked in!"}</strong>
+                )}
+              </div>
               <div className="notes">
                 {target.map((n) => (
                   <b
@@ -447,6 +575,7 @@ function App() {
                 ))}
               </div>
             </div>
+            {c.cue && <span className="cue">{c.cue}</span>}
             <button data-testid="hear-it-btn" className="hear" onClick={s.hear}>
               <Play fill="currentColor" />
               {s.playing ? "Playing…" : "Hear it"}
@@ -454,27 +583,80 @@ function App() {
           </section>
           <section className="coach panel">
             <div className="coachhead">
-              <span className="orb">
-                <AudioLines />
+              <span
+                className={"orb " + (s.speaking || s.recording ? "talk" : "")}
+              >
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <i key={i} style={{ animationDelay: -i * 0.31 + "s" }} />
+                ))}
               </span>
               Your coach
               <span className="status">
                 <i />
-                {s.recording
-                  ? "Speak now"
-                  : c.done
-                    ? "Complete"
-                    : s.playing
-                      ? "Playing"
-                      : "Listening"}
+                {status}
               </span>
+              <button
+                className="historyBtn"
+                aria-expanded={history}
+                onClick={() => setHistory(!history)}
+              >
+                <History />
+                History
+              </button>
             </div>
+            {history && (
+              <aside>
+                {s.history.length
+                  ? s.history.map((turn, i) => (
+                      <div key={i}>
+                        <b>{turn.player}</b>
+                        <p>{turn.coach}</p>
+                      </div>
+                    ))
+                  : "Your recent questions and chords will appear here."}
+              </aside>
+            )}
             <div className="copy">
-              <p data-testid="coach-prompt" aria-live="polite">
+              <p
+                data-testid="coach-prompt"
+                className={s.feedback && !s.response ? "sr-only" : ""}
+                aria-live="polite"
+              >
                 {s.response || s.instruction()}
               </p>
-              <div data-testid="feedback-banner" role="status">
-                {s.error || s.feedback}
+              <div
+                data-testid="feedback-banner"
+                role="status"
+                className={s.feedback ? "fix " + (c.blur ? "amber" : "") : ""}
+              >
+                {s.feedback && (
+                  <>
+                    <strong>
+                      {c.blur
+                        ? "Lift the pedal on the change"
+                        : diff.lift.length
+                          ? "You played " +
+                            (detected?.symbol ||
+                              pcs(notes).map(note).join(" · ")) +
+                            " — let’s find " +
+                            s.symbol
+                          : "Almost there — finish " + s.symbol}
+                    </strong>
+                    <div className="actions">
+                      {(["keep", "lift", "add"] as const).map(
+                        (action) =>
+                          diff[action].length > 0 && (
+                            <span key={action} className={action}>
+                              {action[0].toUpperCase() + action.slice(1)}{" "}
+                              {diff[action].map(note).join(" · ")}
+                            </span>
+                          ),
+                      )}
+                    </div>
+                    <span className="sr-only">{s.feedback}</span>
+                  </>
+                )}
+                {s.error}
               </div>
             </div>
             <div className="chips">
@@ -533,6 +715,11 @@ function App() {
               <strong data-testid="detected-chord">
                 {detected?.symbol || pcs(notes).map(note).join(" ") || "—"}
               </strong>
+              <span className="level">
+                {Array.from({ length: 9 }, (_, i) => (
+                  <i key={i} className={i < activity * 9 ? "live" : ""} />
+                ))}
+              </span>
             </div>
             <div className="legend">
               <span>Target</span>
@@ -546,17 +733,58 @@ function App() {
               aria-pressed={s.pedal}
               onClick={() => s.toggle()}
             >
-              <Footprints />
+              <span className="brass" />
               Sustain <kbd>Space</kbd>
               <i />
             </button>
           </div>
+          {mobile && (
+            <div className="octaves">
+              <button
+                aria-label="Lower octave"
+                disabled={range.low === 48}
+                onClick={() => {
+                  s.shift--;
+                  render();
+                }}
+              >
+                <ChevronLeft />
+              </button>
+              {range.label}
+              <button
+                aria-label="Higher octave"
+                disabled={range.high === 79}
+                onClick={() => {
+                  s.shift++;
+                  render();
+                }}
+              >
+                <ChevronRight />
+              </button>
+              <button
+                data-testid="latch"
+                disabled={mode === 2}
+                aria-pressed={s.latch}
+                onClick={() => {
+                  s.clear();
+                  s.latch = !s.latch;
+                  render();
+                }}
+              >
+                Latch
+              </button>
+            </div>
+          )}
           <PianoKeyboard
+            range={range}
+            fingers={c.fingers}
             notes={notes}
             target={c.done ? [] : target}
             play={(n, on) => {
               if (mode === 2) s.change(0);
-              s.play(n, on);
+              if (s.latch) {
+                if (on && !s.locked) s.play(n, !notes.includes(n));
+              } else s.play(n, on);
             }}
           />
         </section>

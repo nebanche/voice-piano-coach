@@ -1,21 +1,26 @@
+import { labelFor, keyRange } from "../music/keyRange";
 import { note, pcs } from "../music/chords";
 export const bindings = "awsedftgyhujkolp;";
 export function PianoKeyboard({
   target,
+  range,
+  fingers,
   notes,
   play,
 }: {
   target: number[];
+  range: ReturnType<typeof keyRange>;
+  fingers: number[];
   notes: number[];
   play: (n: number, on: boolean) => void;
 }) {
   let white = 0;
   return (
     <div className="keys">
-      {Array.from({ length: 32 }, (_, i) => {
-        const n = i + 48,
+      {Array.from({ length: range.high - range.low + 1 }, (_, i) => {
+        const n = i + range.low,
           black = note(n).includes("#"),
-          label = note(n) + (Math.floor(n / 12) - 1);
+          label = labelFor(n);
         const state = notes.includes(n)
           ? pcs(target).includes(n % 12)
             ? "correct"
@@ -34,8 +39,8 @@ export function PianoKeyboard({
             aria-label={label}
             className={black ? "black" : "white"}
             style={{
-              left: (x / 19) * 100 + "%",
-              width: ((black ? 0.63 : 1) / 19) * 100 + "%",
+              left: (x / range.count) * 100 + "%",
+              width: ((black ? 0.63 : 1) / range.count) * 100 + "%",
             }}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -49,6 +54,9 @@ export function PianoKeyboard({
               if (e.key === "Enter") play(n, false);
             }}
           >
+            {target.includes(n) && (
+              <span className="finger">{fingers[target.indexOf(n)]}</span>
+            )}
             {!black && <strong>{n % 12 === 0 ? label : note(n)}</strong>}
             <small>{bindings[n - 60]?.toUpperCase()}</small>
           </button>
